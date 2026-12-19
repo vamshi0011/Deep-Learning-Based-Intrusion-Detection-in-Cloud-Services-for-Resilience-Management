@@ -1,114 +1,65 @@
+"""Balance the training set with samples from a minority-class GAN."""
+
 import numpy as np
-import pandas as pd
-import os
-from sklearn.preprocessing import StandardScaler, LabelEncoder
+import tensorflow as tf
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import accuracy_score
-from tensorflow.keras import layers, models, optimizers
+from tensorflow import keras
 
-# Dataset path
-data_path = "C:/Users/Vamshi/Desktop/Intrusion_detection/data/"
+from experiment import evaluate
 
-splits = [
-    (f"{data_path}train_80.csv", f"{data_path}test_20.csv"),
-    (f"{data_path}train_70.csv", f"{data_path}test_30.csv"),
-    (f"{data_path}train_50.csv", f"{data_path}test_50.csv"),
-    (f"{data_path}train_60.csv", f"{data_path}test_40.csv")
-]
 
-# Function to check if files exist
-def check_file_exists(file_path):
-    if not os.path.exists(file_path):
-        print(f"❌ Error: Missing file {file_path}")
-        return False
-    return True
-
-# Function to preprocess dataset
-def preprocess_data(train_path, test_path):
-    train = pd.read_csv(train_path)
-    test = pd.read_csv(test_path)
-
-    train.columns = [col.strip("'") for col in train.columns]
-    test.columns = [col.strip("'") for col in test.columns]
-
-    X_train, y_train = train.iloc[:, :-1], train.iloc[:, -1]
-    X_test, y_test = test.iloc[:, :-1], test.iloc[:, -1]
-
-    categorical_cols = ['protocol_type', 'service', 'flag']
-    
-    # Ensure consistent encoding for training & testing data
-    for col in categorical_cols:
-        le = LabelEncoder()
-        combined = pd.concat([X_train[col], X_test[col]], axis=0)
-        le.fit(combined.astype(str))
-        
-        X_train[col] = le.transform(X_train[col].astype(str))
-        X_test[col] = le.transform(X_test[col].astype(str))
-
-    scaler = StandardScaler()
-    X_train = scaler.fit_transform(X_train)
-    X_test = scaler.transform(X_test)
-
-    return X_train, X_test, y_train, y_test
-
-# Define GAN components
-def build_generator(input_dim):
-    model = models.Sequential([
-        layers.Dense(16, activation='relu', input_dim=input_dim),
-        layers.Dense(input_dim, activation='tanh')
+def network(width, outputs):
+    return keras.Sequential([
+        keras.Input(shape=(width,)),
+        keras.layers.Dense(16, activation="relu"),
+        keras.layers.Dense(outputs, activation="sigmoid"),
     ])
-    return model
 
-def build_discriminator(input_dim):
-    model = models.Sequential([
-        layers.Dense(16, activation='relu', input_dim=input_dim),
-        layers.Dense(1, activation='sigmoid')
-    ])
-    model.compile(loss='binary_crossentropy', optimizer=optimizers.Adam(learning_rate=0.0001), metrics=['accuracy'])
-    return model
 
-# Train GAN
-def train_gan(generator, discriminator, X_train, epochs=10, batch_size=32):
-    half_batch = batch_size // 2
-    for epoch in range(epochs):
-        idx = np.random.randint(0, X_train.shape[0], half_batch)
-        real_data = X_train[idx]
-        noise = np.random.normal(0, 1, (half_batch, generator.input_shape[1]))
-        fake_data = generator.predict(noise)
+def train_gan(generator, discriminator, samples, steps=10, batch_size=32):
+    """Alternate updates with separate optimizers and variable lists."""
+    g_opt = keras.optimizers.Adam(learning_rate=0.0001)
+    d_opt = keras.optimizers.Adam(learning_rate=0.0001)
+    loss = keras.losses.BinaryCrossentropy()
+    samples = tf.convert_to_tensor(samples, dtype=tf.float32)
+    shape = (batch_size, samples.shape[1])
+    for _ in range(steps):
+        indices = tf.random.uniform((batch_size,), maxval=len(samples), dtype=tf.int32)
+        real = tf.gather(samples, indices)
+        fake = generator(tf.random.normal(shape))
+        with tf.GradientTape() as tape:
+            positive = discriminator(real)
+            negative = discriminator(fake)
+            d_loss = (loss(tf.ones_like(positive), positive)
+                      + loss(tf.zeros_like(negative), negative)) / 2
+        variables = discriminator.trainable_variables
+        d_opt.apply_gradients(zip(tape.gradient(d_loss, variables), variables))
 
-        d_loss_real = discriminator.train_on_batch(real_data, np.ones((half_batch, 1)))
-        d_loss_fake = discriminator.train_on_batch(fake_data, np.zeros((half_batch, 1)))
+        with tf.GradientTape() as tape:
+            scores = discriminator(generator(tf.random.normal(shape)))
+            g_loss = loss(tf.ones_like(scores), scores)
+        variables = generator.trainable_variables
+        g_opt.apply_gradients(zip(tape.gradient(g_loss, variables), variables))
 
-        noise = np.random.normal(0, 1, (batch_size, generator.input_shape[1]))
-        g_loss = discriminator.train_on_batch(generator.predict(noise), np.ones((batch_size, 1)))
 
-        if epoch % 5 == 0:
-            print(f"Epoch {epoch}: D Loss = {0.5 * (d_loss_real[0] + d_loss_fake[0])}, G Loss = {g_loss}")
+def augment(x, labels):
+    classes, counts = np.unique(labels, return_counts=True)
+    extra = int(counts.max() - counts.min())
+    if not extra:
+        return x, labels
+    minority = classes[counts.argmin()]
+    width = x.shape[1]
+    generator = network(width, width)
+    train_gan(generator, network(width, 1), x[np.asarray(labels) == minority])
+    generated = generator(tf.random.normal((extra, width))).numpy()
+    return np.vstack([x, generated]), np.concatenate([labels, np.repeat(minority, extra)])
 
-    return generator.predict(np.random.normal(0, 1, (X_train.shape[0], generator.input_shape[1])))
 
-# Execute for all dataset splits
-results = []
-for train_file, test_file in splits:
-    if not check_file_exists(train_file) or not check_file_exists(test_file):
-        continue  # Skip missing datasets
+def predict(x, labels, holdout):
+    keras.utils.set_random_seed(42)
+    features, targets = augment(x, labels)
+    return LogisticRegression(max_iter=500).fit(features, targets).predict(holdout)
 
-    X_train, X_test, y_train, y_test = preprocess_data(train_file, test_file)
 
-    generator = build_generator(X_train.shape[1])
-    discriminator = build_discriminator(X_train.shape[1])
-    synthetic_data = train_gan(generator, discriminator, X_train)
-
-    X_combined = np.vstack([X_train, synthetic_data])
-    y_combined = np.hstack([y_train, y_train])
-
-    classifier = LogisticRegression(max_iter=500)
-    classifier.fit(X_combined, y_combined)
-    y_pred = classifier.predict(X_test)
-
-    accuracy = accuracy_score(y_test, y_pred)
-    print(f"✅ Accuracy for {train_file}: {accuracy}")
-    results.append({'split': train_file, 'accuracy': accuracy})
-
-pd.DataFrame(results).to_csv(f"{data_path}gan_results_comparison.csv", index=False)
-print("\n✅ GAN Results saved to", f"{data_path}gan_results_comparison.csv")
+if __name__ == "__main__":
+    evaluate("gan", predict)
