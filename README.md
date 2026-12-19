@@ -1,1 +1,78 @@
-# Deep-Learning-Based-Intrusion-Detection-in-Cloud-Services-for-Resilience-Management
+# Intrusion detection experiments on synthetic traffic
+
+Compare two ways to prepare tabular traffic features for logistic regression.
+One path uses a single restricted Boltzmann machine (RBM). The other trains
+a generative adversarial network (GAN) on the minority class and adds
+synthetic feature vectors to balance the training labels.
+
+**Scope** — This is a pipeline demonstration. The generator assigns random
+labels independently of traffic features. A model can reach about 70% accuracy
+by predicting Normal every time while missing every Attack. Use the majority
+baseline, recall and F1 to spot this failure.
+
+![Example run showing accuracy close to the majority baseline and low Attack F1](docs/example.png)
+
+## Run locally
+
+Use Python 3.12 from the repository root. Create an isolated environment with
+`python -m venv .venv`. Activate it with `.venv\Scripts\Activate.ps1` in
+Windows PowerShell or `source .venv/bin/activate` on Linux or macOS.
+
+```sh
+python -m pip install -r requirements.txt
+python generate_datasets.py
+python intrusion_dbn.py
+python intrusion_gan.py
+python compare_models.py
+```
+
+The first script replaces eight generated CSVs under `data/`. Keep original
+datasets elsewhere. Each subsequent command writes into that same directory.
+To try just the RBM path, run the first three commands.
+
+| Output in data/ | Contents |
+| --- | --- |
+| train_80.csv and test_20.csv | 800 training and 200 test rows, with three more pairs at 70/30, 60/40 and 50/50 |
+| dbn_results_comparison.csv | RBM features and logistic regression. The filename retains the original DBN abbreviation |
+| gan_results_comparison.csv | Logistic regression trained after GAN augmentation |
+| comparison.png | Accuracy and Attack F1 by split |
+
+## How it works
+
+```mermaid
+flowchart TD
+    A[1,000 simulated records] --> B[Shuffle once and partition]
+    B --> C[Fit encoder and scaler on training rows]
+    B --> D[Reserve test rows]
+    C --> E[RBM features]
+    C --> F[Train minority GAN and balance classes]
+    E --> G[Logistic regression on RBM features]
+    F --> H[Logistic regression on balanced data]
+    D --> I[Evaluate on held-out rows]
+    G --> I
+    H --> I
+    I --> J[Metric tables and chart]
+```
+
+Each split uses all 1,000 records. Rows are disjoint inside a pair and reused
+across pairs. The four scores are correlated. The shared preprocessing in
+`experiment.py` one-hot encodes protocol, service and flag, ignores unseen
+categories, and scales numeric features to the unit interval. The target
+column is `attack_type` with values `Normal` and `Attack`.
+
+Each model reports accuracy, precision, recall and F1 with Attack as the
+positive class. Undefined precision or recall is recorded as zero. Baseline
+accuracy uses the most frequent training label. For example, on the bundled
+80/20 example both models scored 70.5% accuracy and zero Attack recall.
+
+The GAN runs ten alternating updates per split. Its continuous outputs can
+include fractional one-hot values. They are experimental feature vectors.
+No real traffic is captured or evaluated. Before drawing conclusions about
+detection quality, evaluate on independently labeled traffic with a separate
+holdout and compare against simpler classifiers. Results can vary across
+TensorFlow versions and hardware.
+
+## Development
+
+Run `python -m unittest discover -s tests -v`. The GitHub Actions workflow
+also runs the complete example on Linux. See [Contributing](CONTRIBUTING.md).
