@@ -1,4 +1,4 @@
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 from pathlib import Path
 import csv
 
@@ -17,7 +17,7 @@ with sync_playwright() as pw:
             assert page.inner_text("#acc") == "70.5%"
             assert page.inner_text("#rec") == "0.0%"
             page.set_input_files("#file", f"data/{model}_scores_80.csv")
-            page.wait_for_function("document.querySelector('#model').value==='local'")
+            expect(page.locator("#model")).to_have_value("local")
             with open("data/" + model + "_results_comparison.csv") as fp:
                 record = next(csv.DictReader(fp))
             for name, key in [
@@ -39,7 +39,7 @@ with sync_playwright() as pw:
                 buffer=b"label,score\nAttack,0.5\nAttack,0.499\nNormal,0.9\nNormal,0",
             ),
         )
-        page.wait_for_function("document.querySelector('#model').value==='local'")
+        expect(page.locator("#model")).to_have_value("local")
         for key in ["acc", "prec", "rec", "f1"]:
             assert page.inner_text("#" + key) == "50.0%"
         page.set_input_files(
