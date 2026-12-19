@@ -49,6 +49,18 @@ with sync_playwright() as pw:
             ),
         )
         page.wait_for_selector("#err:not(:empty)")
+        page.click("#try")
+        assert page.locator("#pair tr").count() == 2
+        with page.expect_download() as saved:
+            page.click("#export")
+        with saved.value.path().open(newline="") as stream:
+            reference, selected = list(csv.DictReader(stream))
+        assert reference["threshold"] == "0.500" and reference["fn"] == "1"
+        assert selected["threshold"] == "0.300" and selected["tp"] == "2"
+        assert selected["fp"] == "1" and selected["tn"] == "1"
+        assert float(selected["f1"]) == 0.8
+        assert selected["dataset"] == "local"
+        page.click("#reset")
         assert page.inner_text("#rec") == "50.0%"
         assert not errors, errors
         print(width, "OK")

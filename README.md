@@ -1,12 +1,17 @@
-# Intrusion detection experiments on synthetic traffic
+# Threshold Lab · Intrusion detection experiments
 
-**Try the [offline threshold lab](docs/index.html)** · [Download the HTML file](https://github.com/vamshi0011/Deep-Learning-Based-Intrusion-Detection-in-Cloud-Services-for-Resilience-Management/raw/refs/heads/main/docs/index.html)
+**[Open the live dashboard](https://vamshi0011.github.io/Deep-Learning-Based-Intrusion-Detection-in-Cloud-Services-for-Resilience-Management/)** · [Release notes](CHANGELOG.md) · [MIT licence](LICENSE)
+
+How can a model get 70.5% accuracy and miss every attack? Explore a synthetic example, then compare two alert thresholds on your own scores.
+
+[Download the HTML file](https://github.com/vamshi0011/Deep-Learning-Based-Intrusion-Detection-in-Cloud-Services-for-Resilience-Management/raw/refs/heads/main/docs/index.html)
 
 Open the downloaded file in a browser. It runs locally without Python, a server or any external libraries.
 
 1. Start with the GAN example at 0.500. All 141 normal rows are cleared, but all 59 attacks are missed. That still gives 70.5% accuracy.
 2. Select **Try a threshold of 0.300**. How many attacks do you catch now? How many normal rows trigger alerts?
 3. Switch to the RBM example at the same threshold. Compare recall and precision before moving the slider again.
+4. In **Compare two thresholds**, compare the counts with the fixed 0.500 reference. Select **Download results (CSV)** to save both rows. Metrics use fractions from 0 to 1 in the CSV. Only the dataset identifier, thresholds, counts and metrics are exported.
 
 ## What the experiment compares
 
