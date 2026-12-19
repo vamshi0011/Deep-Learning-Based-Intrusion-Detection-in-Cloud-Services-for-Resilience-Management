@@ -5,7 +5,7 @@ import tensorflow as tf
 from sklearn.linear_model import LogisticRegression
 from tensorflow import keras
 
-from experiment import evaluate
+from experiment import attack_scores, evaluate
 
 
 def network(width, outputs):
@@ -55,11 +55,19 @@ def augment(x, labels):
     return np.vstack([x, generated]), np.concatenate([labels, np.repeat(minority, extra)])
 
 
-def predict(x, labels, holdout):
+def fit_model(x, labels):
     keras.utils.set_random_seed(42)
     features, targets = augment(x, labels)
-    return LogisticRegression(max_iter=500).fit(features, targets).predict(holdout)
+    return LogisticRegression(max_iter=500).fit(features, targets)
+
+
+def predict(x, labels, holdout):
+    return fit_model(x, labels).predict(holdout)
+
+
+def score(x, labels, holdout):
+    return attack_scores(fit_model(x, labels), holdout)
 
 
 if __name__ == "__main__":
-    evaluate("gan", predict)
+    evaluate("gan", score, scores=True)
