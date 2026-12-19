@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Threshold lab · Intrusion detection</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f5ef;color:#122f32;font:16px/1.5 system-ui,sans-serif}
+main{width:min(1020px,92%);margin:32px auto}
+header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid #c4d2c9;padding-bottom:14px;font:700 12px monospace;letter-spacing:1.5px}
+header span{color:#176e60}
+h1{font-size:clamp(31px,5vw,55px);line-height:1.07;letter-spacing:-.045em;margin:28px 0 10px}
+p{margin:8px 0 18px;color:#445d5d}
+section,article{border-radius:18px;background:white;border:1px solid #d6dfd9;padding:22px}
+section{background:#103739;color:white;border:none}
+select,button,input{font:inherit;max-width:100%;cursor:pointer}
+button,select{border-radius:8px;border:1px solid #bdcec4;padding:9px 12px;background:#fff;color:#123537}
+button:hover{background:#e9fcda}
+input[type=range]{width:100%;margin:16px 0;accent-color:#c3f995}
+output{color:#c3f995;font:bold 30px monospace}
+small{font-size:14px}
+section small{color:#d4e6df}
+.grid,.metrics{display:grid;gap:14px;margin:14px 0;grid-template-columns:1.2fr 1fr}
+.metrics{grid-template-columns:repeat(4,1fr)}
+.metrics article{font-size:14px;color:#435c59}
+strong{display:block;color:#103739;font-size:clamp(24px,4vw,36px);letter-spacing:-.05em;font-variant-numeric:tabular-nums}
+h2{font-size:19px;margin:0 0 14px}
+.track{display:flex;background:#eef2ef;height:24px;border-radius:6px;overflow:hidden;margin:6px 0}
+.good{background:#168576}.bad{background:#e49146}
+.track i{display:block}
+.legend{color:#47605d;font-size:14px;margin-bottom:16px}
+#summary{font-size:20px;font-weight:600;line-height:1.35}
+#err{color:#982b14;font-weight:600}
+details{padding:16px 0;border-top:1px solid #bdcec4}
+summary{cursor:pointer;font-weight:650}
+footer{font-size:14px;color:#47605d}
+@media(max-width:680px){.grid{grid-template-columns:1fr}.metrics{grid-template-columns:1fr 1fr}section,article{padding:16px}.metrics,.grid{gap:9px}main{margin:18px auto}.row{gap:6px}header{font-size:10px}}
+</style>
+<main>
+<header>INTRUSION DETECTION <span>01 / THRESHOLD LAB</span></header>
+<h1>What does accuracy miss?</h1>
+<p id="context"></p>
+<section>
+<div class="row">
+<select id="model" aria-label="Score dataset">
+<option value="gan">GAN + logistic regression</option>
+<option value="dbn">RBM + logistic regression</option>
+</select>
+<button id="reset">Reset threshold</button>
+</div>
+<div class="row" style="margin-top:18px"><label for="cut">Alert when the score reaches</label><output id="value" for="cut"></output></div>
+<input type="range" min="0" max="1" step="0.001" value="0.5" id="cut">
+<div class="row"><small>0 · More alerts</small><small>1 · Fewer alerts</small></div>
+</section>
+<div class="metrics">
+<article>Accuracy<strong id="acc"></strong></article>
+<article>Attack recall<strong id="rec"></strong></article>
+<article>Precision<strong id="prec"></strong></article>
+<article>Attack F1<strong id="f1"></strong></article>
+</div>
+<div class="grid">
+<article>
+<h2>Where the errors happen</h2>
+<div class="row"><b>Actual attacks</b><span id="attacks"></span></div>
+<div class="track" aria-hidden="true"><i id="tp" class="good"></i><i id="fn" class="bad"></i></div>
+<div class="legend" id="attackText"></div>
+<div class="row"><b>Normal traffic</b><span id="normal"></span></div>
+<div class="track" aria-hidden="true"><i id="tn" class="good"></i><i id="fp" class="bad"></i></div>
+<div class="legend" id="normalText"></div>
+<small>Green shows correct decisions. Orange shows errors.</small>
+</article>
+<article>
+<h2>Read the result</h2>
+<div role="status" id="summary"></div>
+<p id="baseline"></p>
+<button id="try">Try a threshold of 0.300</button>
+</article>
+</div>
+<details><summary>Use your own scores</summary>
+<p>Choose a two-column CSV with the header <code>label,score</code> and rows such as <code>Attack,0.84</code> or <code>Normal,0.12</code>. Use plain, unquoted values and a file up to 2 MiB. Your file stays in this browser.</p>
+<input type="file" id="file" aria-label="Import scores CSV" accept=".csv,text/csv">
+<div role="alert" id="err"></div></details>
+<details><summary>How are the metrics calculated?</summary>
+<p>Accuracy counts all correct decisions. Recall is the fraction of actual attacks detected. Precision is the fraction of alerts that were attacks. F1 combines precision and recall using their harmonic mean. Undefined values display as zero, matching the Python reports.</p>
+<p>Use a validation set to choose a threshold. Once you explore these test scores, reserve a fresh holdout for an unbiased final evaluation.</p></details>
+<footer>Bundled examples use independent random labels. They demonstrate evaluation errors and cannot establish real-world detection performance.</footer>
+</main>
+<script>
+const samples = {"gan":[[1,0.2508795914908206],[0,0.2774548128851452],[1,0.3457585291084512],[0,0.23145037509806088],[1,0.24894348493249963],[0,0.24847844427831922],[1,0.3328974200132586],[1,0.4380475998923534],[0,0.3872982326962212],[1,0.19131634477520565],[1,0.24999290923642792],[1,0.2814007019168764],[0,0.20587556494260972],[0,0.3757260521651399],[0,0.29706832144574635],[0,0.2766448437378093],[0,0.1807488436729947],[1,0.2258726794242002],[0,0.19184111350156408],[1,0.2021013104900825],[0,0.3081836743074805],[0,0.428886441046445],[0,0.3823967124271114],[0,0.3021874721978266],[0,0.3250675630784897],[0,0.3057677527487235],[0,0.2991247107121535],[0,0.4585004872462193],[0,0.24071250037669767],[0,0.30788026182948747],[0,0.3379112047972994],[1,0.27110887375569226],[0,0.3008183076988318],[0,0.17523532663325725],[0,0.32003716574007146],[1,0.2615015776902624],[0,0.4376556551397839],[1,0.19811057715014568],[0,0.18650684371925774],[1,0.29430191206339784],[0,0.240556757537153],[0,0.2288266981730387],[1,0.1628404208924651],[0,0.3726044273523422],[1,0.4056547358175695],[0,0.33418998184230997],[0,0.2620205553488426],[1,0.2575717246667065],[0,0.35355277555667897],[0,0.291279141031887],[0,0.17370011235746774],[1,0.24246185184155622],[1,0.332912490622301],[0,0.1780163809004609],[0,0.34129912945618746],[0,0.19638632251932941],[0,0.3512270565807273],[1,0.21879244136564235],[1,0.2935481346338892],[0,0.1900926788569074],[0,0.2994300322949819],[0,0.3202985003200073],[1,0.19099787331009466],[0,0.16630597674075276],[0,0.33782186161243755],[0,0.32518214893336383],[0,0.47217679620534836],[0,0.298137258426703],[0,0.337954705024185],[0,0.3209546742825099],[0,0.2787240263150138],[0,0.3663009828419548],[1,0.2100441311472685],[1,0.3711851028894553],[1,0.3479508547977821],[0,0.3335238175946046],[0,0.22886565776831547],[0,0.24329424311125258],[0,0.3547314312656865],[0,0.3548981210067863],[0,0.2229004443973428],[1,0.33155695136674757],[0,0.4266957759990654],[0,0.21996121929065038],[0,0.2227462896484379],[0,0.3553486747151877],[0,0.25400469147978855],[1,0.34893978873637865],[0,0.19332967504107657],[0,0.31713411723710516],[0,0.4168360149213095],[0,0.33668429415584933],[0,0.4268944009658979],[1,0.27574727969726254],[0,0.3436086266783076],[0,0.3218426121241833],[0,0.22401395091392928],[1,0.31108491954523043],[1,0.3505410315899802],[1,0.41122068218401875],[0,0.3277348842441481],[0,0.2441549824362178],[0,0.2475215492456434],[0,0.38796266773179267],[0,0.3097965417854718],[0,0.26634628911550506],[0,0.3405860161791999],[0,0.3035520355834018],[1,0.2518887944160715],[1,0.4958957263527666],[1,0.20028480001035975],[0,0.3923399899802851],[1,0.3803438051341176],[0,0.36189477211701493],[0,0.1420685525488523],[0,0.21235713198070238],[0,0.39104758235431303],[0,0.1574856748010921],[0,0.22025335886047526],[0,0.19267889894298307],[0,0.20615520137336008],[1,0.2616652241249945],[0,0.32156496856319916],[0,0.2596273286170856],[0,0.23703001963190307],[0,0.32072480627579025],[0,0.17775191122068912],[0,0.2964838892288617],[1,0.4149856969059864],[0,0.30467851721361194],[0,0.42632885192472736],[0,0.18076858778336813],[0,0.285143844552306],[0,0.3809834582201401],[0,0.23008430742569408],[0,0.40954215066665123],[0,0.30075721849987047],[0,0.16596043235705338],[0,0.24143297901624217],[0,0.2557680147257204],[1,0.4772777615676581],[1,0.36187844835179817],[0,0.4254201995695097],[0,0.22453459164852618],[1,0.2984325940215721],[1,0.45607936025601725],[1,0.33874741048695856],[0,0.21640581601834674],[1,0.37624432373126726],[0,0.2247055340047439],[0,0.30306305659318544],[0,0.32110757060703476],[1,0.4815165310390106],[0,0.3590793445151762],[0,0.29365124996254477],[0,0.1746385496203806],[0,0.40231916873607],[1,0.3397325440827157],[1,0.4596438965736446],[1,0.3118464000257225],[0,0.31776099722892925],[0,0.3173279623873201],[0,0.32349277427150946],[0,0.33940987773620024],[0,0.3867563046952247],[1,0.3162787568815233],[0,0.2572682433327692],[1,0.3775524694249506],[0,0.3452298739793823],[0,0.32978605374657377],[0,0.2620715624953961],[0,0.3523552811717118],[1,0.27200521686664747],[1,0.31315362180224626],[1,0.3262945194193596],[0,0.3033412251564588],[0,0.2555190487856974],[0,0.2331682477451814],[0,0.32092251569136654],[1,0.30124525127076707],[0,0.4160554953397997],[1,0.39917083299045397],[0,0.25529386704195023],[0,0.33512956946807826],[1,0.28107237296646403],[0,0.2781894102469322],[0,0.41572859187831057],[0,0.2993524515383066],[0,0.3082671410392026],[0,0.3034770970898515],[0,0.2838798331015453],[1,0.3072005523999004],[1,0.36108119569674524],[0,0.2692138790123294],[0,0.3007465658810282],[1,0.4274272421754097],[0,0.3017670731095281],[0,0.2537311742573253],[0,0.38089097440932673],[1,0.21986475992489674]],"dbn":[[1,0.29129523205451646],[0,0.29287062637144523],[1,0.2915953301639337],[0,0.29102508620578205],[1,0.29223638975848154],[0,0.2920886682692142],[1,0.2943461494771952],[1,0.29480915075252845],[0,0.2945713434597572],[1,0.2910628567760948],[1,0.29455772592063356],[1,0.294019248424607],[0,0.2904502044577254],[0,0.2924210746365886],[0,0.29489477120925633],[0,0.2945923588336131],[0,0.2928969722403493],[1,0.2931349538016992],[0,0.292173550848709],[1,0.2909859703686859],[0,0.29505139987078455],[0,0.2938692660207478],[0,0.2929719834553062],[0,0.29117834834440337],[0,0.29174979650360067],[0,0.2940582558502822],[0,0.2930248682693032],[0,0.29517362263785973],[0,0.2911099126806065],[0,0.29493424666980095],[0,0.2952016355834818],[1,0.29443865756270815],[0,0.2938106485385119],[0,0.29000619333092725],[0,0.29219849972116985],[1,0.29220384216905515],[0,0.29549615980888877],[1,0.29150593572329486],[0,0.2919194415667935],[1,0.2912829378304248],[0,0.2920114786225869],[0,0.292821838308882],[1,0.2898601981730594],[0,0.2928947019000996],[1,0.29331929525022604],[0,0.29467097987849145],[0,0.2930337602154347],[1,0.29466952435130167],[0,0.29288905084520656],[0,0.2928439022235062],[0,0.2920049987432273],[1,0.2915592652134994],[1,0.2933906842871943],[0,0.29338302206435296],[0,0.29311242571523577],[0,0.2905375593082853],[0,0.2951480297695217],[1,0.2926151276897808],[1,0.2942480602560503],[0,0.29441384127814796],[0,0.2930546328119159],[0,0.2915651340949338],[1,0.2931350117269651],[0,0.29035832771300607],[0,0.2944211716287237],[0,0.29391965712212875],[0,0.29420435255806754],[0,0.2913757651023613],[0,0.2929882156436908],[0,0.29195378428975705],[0,0.29331676524578176],[0,0.2940253438781302],[1,0.29105118200649716],[1,0.2919576009283018],[1,0.29379471942449964],[0,0.2905697573342584],[0,0.29115463550227916],[0,0.29185027227069205],[0,0.29365514345214716],[0,0.29111600859043485],[0,0.2929299421844094],[1,0.2910855956816346],[0,0.2945341126737685],[0,0.2945215139502958],[0,0.2938074516030885],[0,0.293854566409705],[0,0.29319483558994475],[1,0.29437170891746445],[0,0.2910565465624054],[0,0.29127503639275654],[0,0.2920093271037394],[0,0.29447330896801216],[0,0.2942809455730222],[1,0.2924166813676078],[0,0.292412811653068],[0,0.29287330606304074],[0,0.2925823177763551],[1,0.2939029349354124],[1,0.2922787555721934],[1,0.29480200205433704],[0,0.2930431641653032],[0,0.2909536664759764],[0,0.29151109600180114],[0,0.2951440172215317],[0,0.29519774682712363],[0,0.29233197442298453],[0,0.29145894859525623],[0,0.2922447908088467],[1,0.29304862608318094],[1,0.29317911549736986],[1,0.29088293386868413],[0,0.294519836242494],[1,0.29309443168219584],[0,0.29347187246562334],[0,0.289957817673668],[0,0.2921724482244299],[0,0.29388913128090755],[0,0.2903996496786658],[0,0.2938799229042668],[0,0.2903539597609359],[0,0.29199588017752065],[1,0.2913127737623804],[0,0.29288473771435686],[0,0.2915646281781302],[0,0.2932822601079481],[0,0.29339289857381945],[0,0.29280155876450864],[0,0.29468825121563225],[1,0.2949883056371151],[0,0.2923332292633075],[0,0.29292237965386225],[0,0.2923528144066154],[0,0.2914457636383474],[0,0.2917910510768126],[0,0.2904064681410913],[0,0.2931549627937724],[0,0.2908019441623122],[0,0.29007013023791495],[0,0.2908934620231217],[0,0.29242141049811077],[1,0.2940774590989931],[1,0.2933536019411256],[0,0.2926847326343085],[0,0.2924377229872305],[1,0.29447462319343576],[1,0.293970220411216],[1,0.29462299403404224],[0,0.2920224325660732],[1,0.29353932120026294],[0,0.29023784165382127],[0,0.29147446837108937],[0,0.29181845435874143],[1,0.29524433674212114],[0,0.2926661978408438],[0,0.292564228818857],[0,0.29168031842327125],[0,0.29173228180795785],[1,0.2928667772442074],[1,0.29471867896509496],[1,0.2949482512748146],[0,0.2926307666610446],[0,0.2923295619472731],[0,0.2939303393798791],[0,0.29314210698664733],[0,0.2936238525566651],[1,0.2925917159947621],[0,0.29204599433817213],[1,0.29445371093075945],[0,0.292667036731452],[0,0.2948412722621976],[0,0.2930152691846586],[0,0.29103057875369553],[1,0.29108893154844084],[1,0.2916647990991996],[1,0.2921508356594049],[0,0.2937291918541409],[0,0.2936537995739481],[0,0.29083499550094705],[0,0.2954383810472041],[1,0.2938434382620497],[0,0.2939774511828611],[1,0.29400361529359953],[0,0.2915297182551132],[0,0.2948851787993595],[1,0.2945359136147653],[0,0.2925896792020781],[0,0.29204900097054554],[0,0.29359041982098344],[0,0.29235176802876495],[0,0.2947997112032592],[0,0.2916235523490205],[1,0.2922908001649548],[1,0.29290634321466325],[0,0.2916825472737701],[0,0.29226906925525487],[1,0.2923934013633862],[0,0.29537326550094867],[0,0.2915102889388679],[0,0.29147912713028823],[1,0.2923654021206923]]};
+const el = id => document.getElementById(id);
+const percent = (a,b) => (b ? 100*a/b : 0).toFixed(1)+'%';
+function draw(){
+  const rows = samples[el('model').value];
+  const threshold = Number(el('cut').value);
+  let tp=0, tn=0, fp=0, fn=0;
+  for (const [attack,score] of rows){
+    if (score >= threshold) { if (attack) tp++; else fp++; }
+    else if (attack) fn++; else tn++;
+  }
+  const a=tp+fn, n=tn+fp;
+  const text = (id,value) => el(id).textContent=value;
+  const source = el('model').value==='local' ? 'Imported scores' : 'Synthetic traffic · 80/20 split';
+  text('context',source+' · '+rows.length.toLocaleString()+' test rows. Move the slider to compare missed attacks with false alarms.');
+  text('value',threshold.toFixed(3));
+  text('acc',percent(tp+tn,a+n));
+  text('prec',percent(tp,tp+fp));
+  text('rec',percent(tp,a));
+  text('f1',percent(2*tp,2*tp+fp+fn));
+  text('attacks',a);
+  text('normal',n);
+  text('attackText',tp+' detected · '+fn+' missed');
+  text('normalText',tn+' correctly cleared · '+fp+' false alarms');
+  for (const [key,count,total] of [['tp',tp,a],['fn',fn,a],['tn',tn,n],['fp',fp,n]]){
+    el(key).style.width=percent(count,total);
+  }
+  text('summary',a ? 'You caught '+tp+' of '+a+' attacks and raised '+fp+' false alarms.' : 'No attacks in this file. Attack recall cannot be assessed.');
+  text('baseline','Always predicting Normal would score '+percent(n,n+a)+' accuracy on these rows.');
+}
+function parseCSV(raw){
+  const lines=raw.trim().split(/\r?\n/);
+  if(lines.shift().trim()!=='label,score'||!lines.length) throw Error('Include the header label,score and at least one row.');
+  return lines.map((line,i)=>{
+    const cells=line.split(',').map(s=>s.trim());
+    const [label,v]=cells;
+    if(cells.length!==2 || !['Attack','Normal'].includes(label) ||
+       !/^(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(v) || Number(v)>1){
+      throw Error('Check row '+(i+2)+'. Use Attack or Normal and a score from 0 to 1.');
+    }
+    return [Number(label==='Attack'),Number(v)];
+  });
+}
+el('file').onchange=async event=>{
+  const file=event.target.files[0];
+  if(!file) return;
+  el('err').textContent='';
+  try{
+    if(file.size>2097152) throw Error('Choose a file of 2 MiB or less.');
+    samples.local=parseCSV(await file.text());
+    if(!el('local')){
+      const opt=new Option('Imported scores','local');
+      opt.id='local';
+      el('model').add(opt);
+    }
+    el('model').value='local';
+    el('cut').value='0.5';
+    draw();
+  }catch(error){el('err').textContent=error.message+' Previous results are still shown.';}
+  event.target.value='';
+};
+el('model').onchange=el('cut').oninput=draw;
+el('reset').onclick=()=>{el('cut').value='0.5';draw();};
+el('try').onclick=()=>{el('cut').value='0.3';draw();};
+draw();
+</script>
+</html>

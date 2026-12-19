@@ -1,5 +1,6 @@
 """Shared, train-only feature processing and evaluation."""
 
+import numpy as np
 import pandas as pd
 from sklearn.compose import ColumnTransformer
 from sklearn.metrics import accuracy_score, precision_recall_fscore_support
@@ -26,7 +27,13 @@ def preprocess_data(train_path, test_path):
     return transformer.fit_transform(train), transformer.transform(test), y_train, y_test
 
 
-def evaluate(name, predict, directory=DATA):
+def attack_scores(model, holdout):
+    """Select the Attack column by name, regardless of class order."""
+    index = list(model.classes_).index("Attack")
+    return model.predict_proba(holdout)[:, index]
+
+
+def evaluate(name, predict, directory=DATA, *, scores=False):
     rows = []
     for percent in SPLITS:
         train = directory / f"train_{percent}.csv"
@@ -35,6 +42,15 @@ def evaluate(name, predict, directory=DATA):
             raise FileNotFoundError("Run python generate_datasets.py first")
         x, holdout, labels, truth = preprocess_data(train, test)
         predictions = predict(x, labels, holdout)
+        if scores:
+            values = np.asarray(predictions, dtype=float)
+            if (values.shape != (len(truth),) or not np.isfinite(values).all()
+                    or (values < 0).any() or (values > 1).any()):
+                raise ValueError("Expected one finite score from 0 to 1 per test row")
+            pd.DataFrame({"label": truth, "score": values}).to_csv(
+                directory / f"{name}_scores_{percent}.csv", index=False
+            )
+            predictions = np.where(values >= 0.5, "Attack", "Normal")
         precision, recall, f1, _ = precision_recall_fscore_support(
             truth, predictions, average="binary", pos_label="Attack", zero_division=0
         )

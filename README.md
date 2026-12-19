@@ -1,5 +1,15 @@
 # Intrusion detection experiments on synthetic traffic
 
+**Try the [offline threshold lab](docs/index.html)** · [Download the HTML file](https://github.com/vamshi0011/Deep-Learning-Based-Intrusion-Detection-in-Cloud-Services-for-Resilience-Management/raw/refs/heads/main/docs/index.html)
+
+Open the downloaded file in a browser. It runs locally without Python, a server or any external libraries.
+
+1. Start with the GAN example at 0.500. All 141 normal rows are cleared, but all 59 attacks are missed. That still gives 70.5% accuracy.
+2. Select **Try a threshold of 0.300**. How many attacks do you catch now? How many normal rows trigger alerts?
+3. Switch to the RBM example at the same threshold. Compare recall and precision before moving the slider again.
+
+## What the experiment compares
+
 Compare two ways to prepare tabular traffic features for logistic regression.
 One path uses a single restricted Boltzmann machine (RBM). The other trains
 a generative adversarial network (GAN) on the minority class and adds
@@ -36,6 +46,22 @@ To try just the RBM path, run the first three commands.
 | dbn_results_comparison.csv | RBM features and logistic regression. The filename retains the original DBN abbreviation |
 | gan_results_comparison.csv | Logistic regression trained after GAN augmentation |
 | comparison.png | Accuracy and Attack F1 by split |
+
+## Explore your own results
+
+Each model exports one score file per split, such as `data/gan_scores_70.csv` for the 70/30 run. In the lab, expand **Use your own scores** and choose a file. Only the label and Attack score are needed. Here is a complete example you can save as a CSV.
+
+```csv
+label,score
+Attack,0.50
+Attack,0.49
+Normal,0.83
+Normal,0.02
+```
+
+At 0.500 this gives one true positive, one false negative, one false positive and one true negative. Each metric is 50%. Scores exactly at the threshold count as alerts. Files stay on your device.
+
+The two built-in examples are snapshots of the 80/20 run. Load a fresh export to inspect a different run. A score is a model output, not a calibrated estimate of real-world risk. For a new study, tune on validation data and evaluate only once on an untouched test set.
 
 ## How it works
 
